@@ -1,6 +1,6 @@
 /* Service worker — Roteiros Indorama (Univale)
    Ao publicar uma nova versão do index.html, troque o número abaixo (v2, v3...) */
-const CACHE = 'roteiros-indorama-v2';
+const CACHE = 'roteiros-indorama-v3';
 const ARQUIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

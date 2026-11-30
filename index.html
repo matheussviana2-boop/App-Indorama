@@ -123,6 +123,14 @@ button{font-family:inherit;color:inherit}
 @keyframes sp{to{transform:rotate(360deg)}}
 .erro{background:#FDECEE;color:#8E1B26;border-radius:14px;padding:16px;font-size:13px;line-height:1.5}
 .erro button{margin-top:10px;height:40px;padding:0 16px;border-radius:10px;border:0;background:#00285A;color:#fff;font-weight:700;cursor:pointer}
+.inst{margin:14px 18px 0;display:none;align-items:center;gap:12px;padding:12px 12px 12px 14px;border-radius:16px;background:#00285A;color:#fff}
+.inst.show{display:flex}
+.inst img{width:40px;height:40px;border-radius:10px;flex-shrink:0}
+.inst div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.inst b{font-size:14px}
+.inst span{font-size:12px;line-height:1.35;color:#C9D6E8}
+.inst .ok{height:38px;padding:0 14px;border-radius:10px;border:0;background:#22C2B8;color:#00285A;font-size:14px;font-weight:800;cursor:pointer;flex-shrink:0}
+.inst .x{width:32px;height:32px;border:0;background:transparent;color:#C9D6E8;font-size:20px;line-height:1;cursor:pointer;flex-shrink:0}
 .toast{position:absolute;left:16px;right:16px;bottom:100px;background:var(--ink);color:#fff;border-radius:14px;padding:14px 16px;font-size:14px;line-height:1.4;opacity:0;transform:translateY(10px);transition:all .25s;pointer-events:none;z-index:5}
 .toast.show{opacity:1;transform:none}
 </style>
@@ -141,6 +149,12 @@ button{font-family:inherit;color:inherit}
         </div>
       </header>
       <div class="sheet">
+        <div class="inst" id="inst" role="region" aria-label="Instalar aplicativo">
+          <img src="icon-192.png" alt="">
+          <div><b>Instalar Roteiros Indorama</b><span id="instTxt">Coloque o app na tela inicial do celular.</span></div>
+          <button class="ok" id="instOk">Instalar</button>
+          <button class="x" id="instX" aria-label="Fechar aviso">×</button>
+        </div>
         <div class="sec"><div class="sec-h"><span class="lbl">1. Grupo</span></div><div class="groups" id="groups"></div></div>
         <div class="sec"><div class="sec-h"><span class="lbl">2. Turno</span></div><div class="turnos" id="turnos"></div></div>
         <div class="sec"><div class="sec-h"><span class="lbl">3. Roteiro</span><span id="glabel"></span></div></div>
@@ -409,6 +423,23 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 setInterval(() => { if (document.visibilityState === 'visible' && DADOS) atualizarDados(); }, 120000);
 function cabecalhoData() { const t = S.t; cabecalho(); S.t = t; renderSel(); }
 
+
+/* ---------- convite para instalar ---------- */
+(function () {
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const fechado = LS.get('instFechado', 0);
+  if (standalone || Date.now() - fechado < 3 * 864e5) return;      // já instalado ou fechado há menos de 3 dias
+  const box = $('inst'), ok = $('instOk'); let evento = null;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); evento = e; box.classList.add('show'); });
+  if (ios) {
+    $('instTxt').textContent = 'No Safari, toque em Compartilhar e depois em "Adicionar à Tela de Início".';
+    ok.style.display = 'none'; box.classList.add('show');
+  }
+  ok.onclick = () => { if (!evento) return; evento.prompt(); evento.userChoice.finally(() => { evento = null; box.classList.remove('show'); }); };
+  $('instX').onclick = () => { box.classList.remove('show'); LS.set('instFechado', Date.now()); };
+  window.addEventListener('appinstalled', () => box.classList.remove('show'));
+})();
 /* ---------- PWA ---------- */
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW:', e)));
