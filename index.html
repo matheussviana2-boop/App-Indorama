@@ -159,8 +159,11 @@ button{font-family:inherit;color:inherit}
 .prow .pax{flex:1;min-width:0}
 .pn{display:flex;flex-direction:column;gap:2px;min-width:0}
 .po{font-size:12px;font-weight:600;color:#8A5300;line-height:1.3}
-.obsb{width:48px;flex-shrink:0;border-radius:12px;border:1px solid var(--line);background:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
-.obsb.has{background:#FFF4E0;border-color:#F2C77B}
+.obsb{width:48px;flex-shrink:0;border-radius:12px;border:1.5px solid #F5C451;background:#FFF8E1;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.obsb.has{background:#F5B400;border-color:#F5B400}
+.chips button{flex:1 1 auto}
+#outroBox{display:none;flex-direction:column;gap:8px}
+#outroBox.show{display:flex}
 .modal{position:absolute;inset:0;z-index:20;display:none}
 .modal.show{display:block}
 .mback{position:absolute;inset:0;background:rgba(15,27,45,.5)}
@@ -291,8 +294,10 @@ button{font-family:inherit;color:inherit}
       <h3 id="mtit">Observação</h3>
       <p class="mnome" id="mnome"></p>
       <div class="chips" id="chips"></div>
-      <label for="mtxt" class="lbl2">Detalhes <span style="font-weight:500;color:var(--muted)">(opcional)</span></label>
-      <textarea id="mtxt" rows="3" maxlength="500" placeholder="Ex.: passageiro pediu 5 minutos de espera"></textarea>
+      <div id="outroBox">
+        <label for="mtxt" class="lbl2">Qual o motivo?</label>
+        <textarea id="mtxt" rows="3" maxlength="500" placeholder="Descreva o motivo"></textarea>
+      </div>
       <div class="merr" id="merr" role="alert"></div>
       <div class="mact"><button class="mrem" id="mrem" type="button">Remover</button><button class="cta" id="msave" type="button">Salvar observação</button></div>
     </div>
@@ -348,19 +353,18 @@ function api(fn, payload) {
 }
 
 /* ---------- fila de envio (funciona sem sinal) ---------- */
-function enfileirar(fn, payload) { FILA.push({ fn, payload }); LS.set('fila', FILA); enviar(); }
+function enfileirar(fn, payload) { FILA.push({ fn, payload }); LS.set('fila', FILA); clearTimeout(enfileirar.t); enfileirar.t = setTimeout(enviar, 200); mostrarSync(); }
+const DESCARTAR = /não encontrado|inválido|desconhecida/i;
 function enviar() {
   mostrarSync();
   if (enviando || !FILA.length || !SESSAO) return;
   enviando = true;
-  const item = FILA[0];
-  api(item.fn, item.payload).then(() => {
-    FILA.shift(); LS.set('fila', FILA); enviando = false; enviar();
-  }).catch((err) => {
-    enviando = false; mostrarSync(true);
-    if (/não encontrado|inválido|desconhecida/i.test(err.message)) { FILA.shift(); LS.set('fila', FILA); console.warn('Descartado:', err.message); enviar(); return; }
-    setTimeout(enviar, 15000);
-  });
+  const lote = FILA.slice(0, 60);
+  api('lote', { itens: lote }).then((res) => {
+    const manter = lote.filter((it, i) => res[i] && !res[i].ok && !DESCARTAR.test(res[i].erro));
+    FILA = manter.concat(FILA.slice(lote.length)); LS.set('fila', FILA); enviando = false;
+    if (FILA.length > manter.length) enviar(); else if (manter.length) { mostrarSync(true); setTimeout(enviar, 15000); } else mostrarSync();
+  }).catch(() => { enviando = false; mostrarSync(true); setTimeout(enviar, 15000); });
 }
 function mostrarSync(erro) {
   const el = $('sync');
@@ -408,14 +412,14 @@ function renderSel() {
 }
 
 function carregar() {
+  const salvo = LS.get('dados');
+  if (salvo) { DADOS = salvo; renderSel(); retomar(); atualizarDados(); return; }   // abre na hora; atualiza em segundo plano
   $('rots').innerHTML = '<div class="loading"><div class="spin"></div>Carregando…</div>';
   api('dados').then((d) => {
     DADOS = d; LS.set('dados', d); renderSel(); retomar();
   }).catch((err) => {
-    if (!SESSAO) return;                      // sessão expirou: já voltou para o login
-    const salvo = LS.get('dados');
-    if (salvo) { DADOS = salvo; renderSel(); retomar(); toast('Sem conexão: usando a última cópia dos roteiros (' + salvo.atualizado + ').'); return; }
-    $('rots').innerHTML = `<div class="erro">Não foi possível ler a planilha.<br>${esc(err.message)}<br><button id="retry">Tentar de novo</button></div>`;
+    if (!SESSAO) return;
+    $('rots').innerHTML = `<div class="erro">Não foi possível carregar os roteiros.<br>${esc(err.message)}<br><button id="retry">Tentar de novo</button></div>`;
     $('retry').onclick = carregar;
   });
 }
@@ -456,6 +460,29 @@ function retomar() {
   if (rotAtual()) { VIAGEM = v; VIAGEM.obs = VIAGEM.obs || {}; renderEmb(); go(2); }
 }
 
+/* ---------- endereço curto (rua e número, sem referência) ---------- */
+const TIPO_RUA = /\b(rua|r\.|av\.?|avenida|travessa|tv\.?|trav\.?|estrada|est\.|alameda|al\.|ladeira|rodovia|praça|praca|via|largo|beco|servidão)\s/i;
+const REFERENCIA = /\s*(?:[-–,(\/]\s*)?\b(?:pr[oó]x(?:imo|i)?\.?|ap[oó]s|em frente|ao lado|ref(?:er[eê]ncia)?\.?|depois|perto|esquina|sentido|cond(?:om[ií]nio)?\.?|conj(?:unto)?\.?|ed(?:if[ií]cio|f)?\.?|apto?\.?|bloco|cep|final de linha)(?![a-zà-ú]).*$/i;
+const NUM = '(\\d{1,5}(?:[a-z](?![a-zà-ú]))?)(?!\\d)';
+function enderecoCurto(s) {
+  let t = String(s || '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  t = t.replace(/\b(tel|fone|cel)\b\.?.*$/i, '').replace(/(\(?\b0?\d{2}\)?\s*)?\b9?\d{4}[-\s]?\d{4}\b/g, '').trim();   // telefones
+  t = t.replace(/^(rua|end(ere[cç]o)?)\s*:\s*/i, '');
+  if (/^cond/i.test(t)) { const m = t.match(TIPO_RUA); if (m && m.index > 0) t = t.slice(m.index); }   // "Condomínio X, Av. Y, 123" → "Av. Y, 123"
+  const junta = (base, n) => { base = base.trim().replace(/[\s,\-–\/]+$/, ''); return base + (/\b(casa|lote|quadra|qd|km|apto?|bloco)$/i.test(base) ? ' ' : ', ') + n.toUpperCase(); };
+  let m = t.match(new RegExp('^(.*?)[,\\s]*\\b(?:n[º°oª]\\.?|n\\/|n[úu]mero|nr\\.?|n(?=[\\s\\-]*\\d))[\\s\\-]*' + NUM, 'i'));
+  if (m && m[1].trim().length > 2) t = junta(m[1], m[2]);
+  else {
+    const r = t.match(REFERENCIA); if (r && r.index >= 8) t = t.slice(0, r.index);
+    m = t.match(new RegExp('^(.*?\\D)[,\\s]+' + NUM, 'i'));
+    if (m && m[1].trim().length > 3 && !/\b(setor|quadra|qd|lote)\s*$/i.test(m[1])) t = junta(m[1], m[2]);
+  }
+  t = t.replace(/\s+-\s+/g, ', ').replace(/\s+,/g, ',').replace(/[\s,.\-–\/]+$/, '');
+  if (t === t.toUpperCase() && /[A-Z]{3}/.test(t)) t = t.toLowerCase().replace(/(^|[\s,(.\-\/])([a-zà-ú])/g, (x, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E)\b/g, (w) => w.toLowerCase());
+  return t.length > 60 ? t.slice(0, 58).replace(/\s+\S*$/, '') + '…' : t;
+}
+
 /* ---------- TELA 2: embarque ---------- */
 function paradas(rot) {
   const st = [];
@@ -482,9 +509,9 @@ function renderEmb() {
       <div class="time">${s.hora}</div>
       <div class="rail"><span class="dot">${i + 1}</span><i></i></div>
       <div class="body"><div class="card">
-        <div class="hd"><div><span class="loc">${esc(s.ponto)}</span><span class="bai">${esc(s.bairro)}</span></div><span class="count">${s.pax.length}</span></div>
+        <div class="hd"><div><span class="loc">${esc(enderecoCurto(s.ponto))}</span><span class="bai">${esc(s.bairro)}</span></div><span class="count">${s.pax.length}</span></div>
         ${s.pax.map((p) => `<div class="prow">
-          <button class="pax ${M[p.id] ? 'ok' : ''}" data-p="${esc(p.id)}" aria-pressed="${!!M[p.id]}"><span class="box">${CHECK}</span><span class="pn">${esc(p.nome)}${O[p.id] ? `<small class="po">${esc(O[p.id].motivo)}${O[p.id].texto ? ' · ' + esc(O[p.id].texto) : ''}</small>` : ''}</span></button>
+          <button class="pax ${M[p.id] ? 'ok' : ''}" data-p="${esc(p.id)}" aria-pressed="${!!M[p.id]}"><span class="box">${CHECK}</span><span class="pn">${esc(p.nome)}${O[p.id] ? `<small class="po">${O[p.id].motivo === 'Outro' ? esc(O[p.id].texto || 'Outro') : esc(ROTULO(O[p.id].motivo))}</small>` : ''}</span></button>
           <button class="obsb ${O[p.id] ? 'has' : ''}" data-o="${esc(p.id)}" aria-label="Observação para ${esc(p.nome)}">${O[p.id] ? ICO_OBS_ON : ICO_OBS}</button>
         </div>`).join('')}
       </div></div>
@@ -514,7 +541,7 @@ function finalizar() {
   enfileirar('finalizar', { viagemId: VIAGEM.id, grupo: VIAGEM.g, roteiro: VIAGEM.r, turno: TURNOS[VIAGEM.t][0], device: DEVICE });
   toast(`Viagem finalizada: ${done} de ${px.length} embarcados.`);
   VIAGEM = null; LS.set('viagem', null);
-  setTimeout(() => { go(1); renderSel(); }, 1500);
+  go(1); renderSel();
 }
 
 /* ---------- navegação / avisos ---------- */
@@ -537,12 +564,16 @@ $('tl').onclick = (e) => {
 $('finish').onclick = finalizar;
 
 /* ---------- observação do passageiro ---------- */
-const MOTIVOS = ['Atraso do passageiro', 'Passageiro não compareceu', 'Endereço não localizado', 'Trânsito / atraso do veículo', 'Passageiro avisou que não vai', 'Outro'];
-const ICO_OBS = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5B6B80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M12 8v4M12 15.5v.01"/></svg>';
-const ICO_OBS_ON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="#F2C77B" stroke="#8A5300" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M12 8v4M12 15.5v.01"/></svg>';
+const MOTIVOS = [['Atraso do passageiro', 'Atraso'], ['Passageiro não compareceu', 'Não compareceu'], ['Outro', 'Outro']];
+const ROTULO = (m) => (MOTIVOS.find((x) => x[0] === m) || [m, m])[1];
+const ICO_OBS = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#F5B400"/><path d="M12 6.5v7" stroke="#3D2A00" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="17.3" r="1.6" fill="#3D2A00"/></svg>';
+const ICO_OBS_ON = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#FFFFFF"/><path d="M12 6.5v7" stroke="#B37F00" stroke-width="2.6" stroke-linecap="round"/><circle cx="12" cy="17.3" r="1.6" fill="#B37F00"/></svg>';
 let OBS_ID = null, OBS_MOT = null;
 function paxPorId(id) { const rot = (DADOS.grupos[VIAGEM.g] || []).find((r) => r.n === VIAGEM.r); return rot && rot.pax.find((p) => p.id === id); }
-function chips() { $('chips').innerHTML = MOTIVOS.map((m) => `<button type="button" class="${m === OBS_MOT ? 'on' : ''}" aria-pressed="${m === OBS_MOT}" data-m="${esc(m)}">${esc(m)}</button>`).join(''); }
+function chips() {
+  $('chips').innerHTML = MOTIVOS.map(([v, r]) => `<button type="button" class="${v === OBS_MOT ? 'on' : ''}" aria-pressed="${v === OBS_MOT}" data-m="${esc(v)}">${esc(r)}</button>`).join('');
+  $('outroBox').classList.toggle('show', OBS_MOT === 'Outro');
+}
 function abrirObs(id) {
   const p = paxPorId(id); if (!p) return;
   const o = (VIAGEM.obs || {})[id];
@@ -561,12 +592,12 @@ function gravarObs(motivo, texto) {
   enfileirar('obs', { viagemId: VIAGEM.id, grupo: VIAGEM.g, roteiro: VIAGEM.r, turno: TURNOS[VIAGEM.t][0], id: OBS_ID, motivo, texto, hora, device: DEVICE });
   fecharObs(); toast(motivo === 'Removida' ? 'Observação removida.' : 'Observação salva.');
 }
-$('chips').onclick = (e) => { const b = e.target.closest('button'); if (b) { OBS_MOT = b.dataset.m; $('merr').textContent = ''; chips(); } };
+$('chips').onclick = (e) => { const b = e.target.closest('button'); if (b) { OBS_MOT = b.dataset.m; $('merr').textContent = ''; chips(); if (OBS_MOT === 'Outro') setTimeout(() => $('mtxt').focus(), 50); } };
 $('msave').onclick = () => {
   const texto = $('mtxt').value.trim();
   if (!OBS_MOT) { $('merr').textContent = 'Escolha um motivo.'; return; }
-  if (OBS_MOT === 'Outro' && !texto) { $('merr').textContent = 'Descreva o motivo nos detalhes.'; $('mtxt').focus(); return; }
-  gravarObs(OBS_MOT, texto);
+  if (OBS_MOT === 'Outro' && !texto) { $('merr').textContent = 'Escreva o motivo.'; $('mtxt').focus(); return; }
+  gravarObs(OBS_MOT, OBS_MOT === 'Outro' ? texto : '');
 };
 $('mrem').onclick = () => gravarObs('Removida', '');
 $('mback').onclick = fecharObs;
@@ -580,11 +611,13 @@ $('loginForm').onsubmit = (e) => {
   const mat = $('lmat').value.trim(), sen = $('lsen').value.trim(), btn = $('lbtn');
   if (!mat || !sen) { $('lerr').textContent = 'Informe matrícula e senha.'; return; }
   btn.disabled = true; $('lerr').textContent = '';
+  btn.firstChild.textContent = 'Entrando… ';
   api('login', { matricula: mat, senha: sen }).then((s) => {
-    SESSAO = s; LS.set('sessao', s); $('lsen').value = ''; entrar();
+    if (s.dados) { DADOS = s.dados; LS.set('dados', s.dados); }
+    SESSAO = { token: s.token, matricula: s.matricula, nome: s.nome }; LS.set('sessao', SESSAO); $('lsen').value = ''; entrar();
   }).catch((err) => {
     $('lerr').textContent = /fetch|network|load failed/i.test(err.message) ? 'Sem conexão. Verifique a internet e tente de novo.' : err.message;
-  }).finally(() => { btn.disabled = false; });
+  }).finally(() => { btn.disabled = false; btn.firstChild.textContent = 'Entrar '; });
 };
 $('leye').onclick = () => { const i = $('lsen'); i.type = i.type === 'password' ? 'text' : 'password'; $('leye').setAttribute('aria-label', i.type === 'password' ? 'Mostrar senha' : 'Ocultar senha'); };
 $('sair').onclick = () => {
