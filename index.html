@@ -158,7 +158,7 @@ button{font-family:inherit;color:inherit}
         <div class="sec"><div class="sec-h"><span class="lbl">1. Grupo</span></div><div class="groups" id="groups"></div></div>
         <div class="sec"><div class="sec-h"><span class="lbl">2. Turno</span></div><div class="turnos" id="turnos"></div></div>
         <div class="sec"><div class="sec-h"><span class="lbl">3. Roteiro</span><span id="glabel"></span></div></div>
-        <div class="rots" id="rots"><div class="loading"><div class="spin"></div>Carregando roteiros da planilha…</div></div>
+        <div class="rots" id="rots"><div class="loading"><div class="spin"></div>Carregando…</div></div>
       </div>
     </div>
     <div class="footer">
@@ -291,7 +291,7 @@ function renderSel() {
 }
 
 function carregar() {
-  $('rots').innerHTML = '<div class="loading"><div class="spin"></div>Carregando roteiros da planilha…</div>';
+  $('rots').innerHTML = '<div class="loading"><div class="spin"></div>Carregando…</div>';
   api('dados').then((d) => {
     DADOS = d; LS.set('dados', d); renderSel(); retomar();
   }).catch((err) => {
