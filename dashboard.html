@@ -126,13 +126,13 @@ tr.det td{background:#FAFCFD;padding:0}
     <div class="fld"><label for="ft">Turno</label><select id="ft"><option value="">Todos</option><option value="M">Manhã</option><option value="T">Tarde</option><option value="N">Noite</option></select></div>
     <div class="fld"><label for="fm">Motorista</label><select id="fm"><option value="">Todos</option></select></div>
     <div class="spacer"></div>
-    <button class="btn" id="csv" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>Exportar CSV</button>
+    <button class="btn primary" id="xlsx" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m9 9 6 6M15 9l-6 6"/></svg>Exportar Excel</button>
   </div>
 
   <section class="kpis" id="kpis" aria-label="Resumo"></section>
 
   <div class="grid2">
-    <section class="panel"><h3>Taxa de embarque por grupo<small>embarcados ÷ previstos</small></h3><div class="bars" id="bars"></div></section>
+    <section class="panel"><h3>Taxa de embarque por grupo</h3><div class="bars" id="bars"></div></section>
     <section class="panel"><h3>Por motorista</h3><div class="tbl" id="mot"></div></section>
   </div>
 
@@ -228,7 +228,7 @@ function render() {
     ['Taxa de embarque', tx + '%', 'embarcados ÷ previstos'],
     ['Não embarcados', prev - emb, 'previstos sem confirmação'],
     ['Observações', obs.length, 'atrasos, faltas e outros']
-  ].map(([l, v, s]) => `<div class="kpi"><span>${l}</span><b>${v}</b><small>${s}</small></div>`).join('');
+  ].map(([l, v]) => `<div class="kpi"><span>${l}</span><b>${v}</b></div>`).join('');
 
   // barras por grupo
   $('bars').innerHTML = ['G1', 'G2', 'G3', 'G4', 'G5'].map((g) => {
@@ -264,14 +264,115 @@ function render() {
   $('ob').innerHTML = obs.length ? `<table><thead><tr><th>Data</th><th>Hora</th><th>Viagem</th><th>Passageiro</th><th>Motivo</th><th>Detalhe</th><th>Motorista</th></tr></thead><tbody>${obs.map(({ v, p }) => `<tr><td>${br(v.data)}</td><td>${esc(p.obs.hora)}</td><td>${v.grupo} · R${v.roteiro} · ${TURNO[v.turno]}</td><td><b>${esc(p.nome)}</b></td><td><span class="pill obs">${esc(p.obs.motivo === 'Atraso do passageiro' ? 'Atraso' : p.obs.motivo === 'Passageiro não compareceu' ? 'Não compareceu' : p.obs.motivo)}</span></td><td>${esc(p.obs.texto) || '<span class="muted">—</span>'}</td><td>${esc(nomeMot(v.motorista))}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Nenhuma observação no período.</div>';
 }
 
-function csv() {
-  if (!DADOS) return;
-  const linhas = [['Data', 'Turno', 'Grupo', 'Roteiro', 'Motorista', 'Status viagem', 'Abertura', 'Finalização', 'Seq', 'Passageiro', 'Ponto de apanha', 'Bairro', 'Previsto', 'Embarque', 'Observação', 'Detalhe']];
-  filtradas().forEach((v) => v.pax.forEach((p) => linhas.push([br(v.data), TURNO[v.turno], v.grupo, 'R' + v.roteiro, nomeMot(v.motorista), v.status, v.abertura, v.finalizacao, p.seq, p.nome, p.ponto, p.bairro, p.hora, p.emb || 'Não embarcou', p.obs ? p.obs.motivo : '', p.obs ? p.obs.texto : ''])));
-  const txt = '﻿' + linhas.map((l) => l.map((c) => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(';')).join('\r\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' }));
-  a.download = `operacao-indorama_${$('de').value}_a_${$('ate').value}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+/* ---------- exportar Excel (planilha formatada) ---------- */
+function carregarExcelJS() {
+  if (window.ExcelJS) return Promise.resolve();
+  return new Promise((ok, falha) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'; s.onload = ok; s.onerror = () => falha(new Error('Não foi possível carregar o gerador de Excel. Verifique a internet.')); document.head.appendChild(s); });
 }
+async function exportarExcel() {
+  if (!DADOS) return;
+  const btn = $('xlsx'), txt = btn.lastChild.textContent; btn.disabled = true; btn.lastChild.textContent = 'Gerando…';
+  try {
+    await carregarExcelJS();
+    const V = filtradas(), wb = new ExcelJS.Workbook(); wb.creator = 'Roteiros Indorama'; wb.created = new Date();
+    const NAVY = 'FF00285A', TEAL = 'FF00776F', ZEBRA = 'FFF4F7FA', LINHA = 'FFD5DCE5';
+    const borda = { top: { style: 'thin', color: { argb: LINHA } }, bottom: { style: 'thin', color: { argb: LINHA } }, left: { style: 'thin', color: { argb: LINHA } }, right: { style: 'thin', color: { argb: LINHA } } };
+    const periodo = `Período: ${br4($('de').value)} a ${br4($('ate').value)}` + filtrosTxt() + `   ·   Gerado em ${new Date().toLocaleString('pt-BR')}`;
+    const fill = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+
+    function aba(nome, titulo, colunas, linhas, extra) {
+      const ws = wb.addWorksheet(nome, { views: [{ state: 'frozen', ySplit: 4, showGridLines: false }], properties: { tabColor: { argb: TEAL } } });
+      ws.columns = colunas.map((c) => ({ key: c.k, width: c.w }));
+      const n = colunas.length;
+      ws.mergeCells(1, 1, 1, n); const t = ws.getCell(1, 1);
+      t.value = titulo; t.font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } }; t.fill = fill(NAVY); t.alignment = { vertical: 'middle', indent: 1 }; ws.getRow(1).height = 30;
+      ws.mergeCells(2, 1, 2, n); const s = ws.getCell(2, 1);
+      s.value = periodo; s.font = { italic: true, size: 10, color: { argb: 'FF5B6B80' } }; s.alignment = { indent: 1 }; ws.getRow(2).height = 18;
+      const h = ws.getRow(4); h.values = colunas.map((c) => c.t); h.height = 32;
+      h.eachCell((c) => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = fill(TEAL); c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; c.border = borda; });
+      linhas.forEach((l, i) => {
+        const r = ws.addRow(colunas.map((c) => l[c.k]));
+        r.eachCell({ includeEmpty: true }, (c, ci) => {
+          const col = colunas[ci - 1]; c.border = borda; c.alignment = { vertical: 'middle', horizontal: col.a || 'left', wrapText: !!col.wrap };
+          if (i % 2) c.fill = fill(ZEBRA);
+          if (col.fmt) c.numFmt = col.fmt;
+        });
+        if (extra) extra(r, l);
+      });
+      if (linhas.length) ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + linhas.length, column: n } };
+      ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+      return ws;
+    }
+    const pinta = (c, ok, ruim) => { const [f, t] = ok ? ['FFE6F4EC', 'FF0B7A43'] : ruim ? ['FFFDECEE', 'FFB4232F'] : ['FFFFF4E0', 'FF8A5300']; c.fill = fill(f); c.font = { bold: true, color: { argb: t } }; };
+    const mot = (m) => nomeMot(m), mat = (m) => ((m || '').match(/^\d+/) || [''])[0];
+    const motivo = (o) => !o ? '' : o.motivo === 'Atraso do passageiro' ? 'Atraso' : o.motivo === 'Passageiro não compareceu' ? 'Não compareceu' : 'Outro';
+
+    // 1) Resumo
+    const prev = V.reduce((s, v) => s + v.previstos, 0), emb = V.reduce((s, v) => s + v.embarcados, 0), fin = V.filter((v) => v.status === 'FINALIZADA').length;
+    const nObs = V.reduce((s, v) => s + v.pax.filter((p) => p.obs).length, 0);
+    const ws = wb.addWorksheet('Resumo', { views: [{ showGridLines: false }], properties: { tabColor: { argb: NAVY } } });
+    ws.columns = [{ width: 34 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 12 }, { width: 4 }];
+    ws.pageSetup = { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+    ws.mergeCells('A1:E1'); Object.assign(ws.getCell('A1'), { value: 'Roteiros Indorama — Resultado da operação' });
+    ws.getCell('A1').font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } }; ws.getCell('A1').fill = fill(NAVY); ws.getCell('A1').alignment = { vertical: 'middle', indent: 1 }; ws.getRow(1).height = 34;
+    ws.mergeCells('A2:E2'); ws.getCell('A2').value = periodo; ws.getCell('A2').font = { italic: true, size: 10, color: { argb: 'FF5B6B80' } };
+    let r = 4;
+    const bloco = (titulo, cab, linhas, fmts) => {
+      ws.mergeCells(r, 1, r, cab.length); const c = ws.getCell(r, 1); c.value = titulo; c.font = { bold: true, size: 12, color: { argb: NAVY } }; r++;
+      const h = ws.getRow(r); h.values = cab; h.eachCell((x) => { x.font = { bold: true, color: { argb: 'FFFFFFFF' } }; x.fill = fill(TEAL); x.border = borda; x.alignment = { horizontal: 'center' }; }); r++;
+      linhas.forEach((l, i) => { const row = ws.getRow(r); row.values = l; row.eachCell({ includeEmpty: true }, (x, ci) => { if (ci > cab.length) return; x.border = borda; if (i % 2) x.fill = fill(ZEBRA); if (ci > 1) x.alignment = { horizontal: 'center' }; if (fmts && fmts[ci - 1]) x.numFmt = fmts[ci - 1]; }); r++; });
+      r++;
+    };
+    bloco('Indicadores', ['Indicador', 'Valor'], [
+      ['Viagens', V.length], ['Viagens finalizadas', fin], ['Viagens em andamento', V.length - fin],
+      ['Passageiros previstos', prev], ['Embarcados', emb], ['Não embarcados', prev - emb],
+      ['Taxa de embarque', prev ? emb / prev : 0], ['Observações', nObs]
+    ]);
+    ws.getCell(r - 3, 2).numFmt = '0.0%';
+    bloco('Por grupo', ['Grupo', 'Viagens', 'Previstos', 'Embarcados', 'Taxa'], ['G1', 'G2', 'G3', 'G4', 'G5'].map((g) => {
+      const vs = V.filter((v) => v.grupo === g), p = vs.reduce((s, v) => s + v.previstos, 0), e = vs.reduce((s, v) => s + v.embarcados, 0);
+      return [g, vs.length, p, e, p ? e / p : 0];
+    }), [null, null, null, null, '0.0%']);
+    const pm = {}; V.forEach((v) => { const k = v.motorista || '—'; (pm[k] = pm[k] || { n: 0, p: 0, e: 0 }); pm[k].n++; pm[k].p += v.previstos; pm[k].e += v.embarcados; });
+    bloco('Por motorista', ['Motorista', 'Viagens', 'Previstos', 'Embarcados', 'Taxa'],
+      Object.entries(pm).sort((a, b) => b[1].n - a[1].n).map(([k, o]) => [mot(k), o.n, o.p, o.e, o.p ? o.e / o.p : 0]), [null, null, null, null, '0.0%']);
+
+    // 2) Viagens
+    aba('Viagens', 'Viagens', [
+      { k: 'data', t: 'Data', w: 12, a: 'center' }, { k: 'turno', t: 'Turno', w: 10, a: 'center' }, { k: 'grupo', t: 'Grupo', w: 8, a: 'center' }, { k: 'rot', t: 'Roteiro', w: 9, a: 'center' },
+      { k: 'mot', t: 'Motorista', w: 34 }, { k: 'mat', t: 'Matrícula', w: 11, a: 'center' }, { k: 'ab', t: 'Abertura', w: 10, a: 'center' }, { k: 'fi', t: 'Finalização', w: 12, a: 'center' },
+      { k: 'st', t: 'Status', w: 15, a: 'center' }, { k: 'pr', t: 'Previstos', w: 10, a: 'center' }, { k: 'em', t: 'Embarcados', w: 12, a: 'center' }, { k: 'ne', t: 'Não embarcados', w: 15, a: 'center' },
+      { k: 'tx', t: 'Taxa', w: 9, a: 'center', fmt: '0%' }, { k: 'ob', t: 'Observações', w: 13, a: 'center' }
+    ], V.map((v) => ({ data: br4(v.data), turno: TURNO[v.turno], grupo: v.grupo, rot: 'R' + v.roteiro, mot: mot(v.motorista), mat: mat(v.motorista), ab: hm(v.abertura), fi: hm(v.finalizacao),
+      st: v.status === 'FINALIZADA' ? 'Finalizada' : 'Em andamento', pr: v.previstos, em: v.embarcados, ne: v.previstos - v.embarcados, tx: v.previstos ? v.embarcados / v.previstos : 0, ob: v.pax.filter((p) => p.obs).length })),
+    (row, l) => pinta(row.getCell(9), l.st === 'Finalizada', false));
+
+    // 3) Passageiros
+    const pax = []; V.forEach((v) => v.pax.forEach((p) => pax.push({ data: br4(v.data), turno: TURNO[v.turno], grupo: v.grupo, rot: 'R' + v.roteiro, mot: mot(v.motorista), seq: p.seq, nome: p.nome,
+      end: enderecoCurto(p.ponto), bairro: p.bairro, prev: p.hora, emb: p.emb || '', sit: p.emb ? 'Embarcou' : 'Não embarcou', mot2: motivo(p.obs), det: p.obs ? p.obs.texto : '' })));
+    aba('Passageiros', 'Passageiros por viagem', [
+      { k: 'data', t: 'Data', w: 12, a: 'center' }, { k: 'turno', t: 'Turno', w: 10, a: 'center' }, { k: 'grupo', t: 'Grupo', w: 8, a: 'center' }, { k: 'rot', t: 'Roteiro', w: 9, a: 'center' },
+      { k: 'mot', t: 'Motorista', w: 30 }, { k: 'seq', t: 'Seq', w: 6, a: 'center' }, { k: 'nome', t: 'Passageiro', w: 34 }, { k: 'end', t: 'Ponto de apanha', w: 38, wrap: true }, { k: 'bairro', t: 'Bairro', w: 22 },
+      { k: 'prev', t: 'Horário previsto', w: 11, a: 'center' }, { k: 'emb', t: 'Hora do embarque', w: 11, a: 'center' }, { k: 'sit', t: 'Situação', w: 15, a: 'center' },
+      { k: 'mot2', t: 'Observação', w: 16, a: 'center' }, { k: 'det', t: 'Detalhe', w: 36, wrap: true }
+    ], pax, (row, l) => pinta(row.getCell(12), l.sit === 'Embarcou', true));
+
+    // 4) Observações
+    const obs = pax.filter((p) => p.mot2);
+    aba('Observações', 'Observações dos motoristas', [
+      { k: 'data', t: 'Data', w: 12, a: 'center' }, { k: 'turno', t: 'Turno', w: 10, a: 'center' }, { k: 'grupo', t: 'Grupo', w: 8, a: 'center' }, { k: 'rot', t: 'Roteiro', w: 9, a: 'center' },
+      { k: 'nome', t: 'Passageiro', w: 34 }, { k: 'mot2', t: 'Motivo', w: 16, a: 'center' }, { k: 'det', t: 'Detalhe', w: 44, wrap: true }, { k: 'mot', t: 'Motorista', w: 30 }
+    ], obs);
+
+    const buf = await wb.xlsx.writeBuffer();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = `Operacao_Indorama_${br4($('de').value).replace(/\//g, '-')}_a_${br4($('ate').value).replace(/\//g, '-')}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } catch (e) { alertaErro(e.message); }
+  finally { btn.disabled = false; btn.lastChild.textContent = txt; }
+}
+function br4(s) { return s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : ''; }
+function filtrosTxt() { const f = []; if ($('fg').value) f.push('Grupo ' + $('fg').value); if ($('ft').value) f.push('Turno ' + TURNO[$('ft').value]); if ($('fm').value) f.push('Motorista ' + nomeMot($('fm').value)); return f.length ? '   ·   ' + f.join(' · ') : ''; }
+function alertaErro(m) { $('upd').textContent = m; }
 
 /* tooltip das barras */
 const tip = $('tip');
@@ -282,10 +383,10 @@ $('per').onclick = (e) => { const b = e.target.closest('button'); if (b) { perio
 ['de', 'ate'].forEach((id) => $(id).onchange = () => { document.querySelectorAll('#per button').forEach((b) => b.classList.remove('on')); carregar(); });
 ['fg', 'ft', 'fm'].forEach((id) => $(id).onchange = () => DADOS && render());
 $('refresh').onclick = () => carregar();
-$('csv').onclick = csv;
+$('xlsx').onclick = exportarExcel;
 $('vg').onclick = (e) => { const r = e.target.closest('tr.v'); if (!r) return; const id = r.dataset.v; ABERTOS.has(id) ? ABERTOS.delete(id) : ABERTOS.add(id); render(); };
 $('vg').onkeydown = (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr.v')) { e.preventDefault(); e.target.click(); } };
-function iniciarAuto() { clearInterval(timer); timer = setInterval(() => { if (document.visibilityState === 'visible' && $('ate').value >= iso(new Date())) carregar(true); }, 60000); }
+function iniciarAuto() { clearInterval(timer); timer = setInterval(() => { if (document.visibilityState === 'visible' && $('ate').value >= iso(new Date())) carregar(true); }, 30000); }
 
 /* início */
 periodo('hoje');
