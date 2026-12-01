@@ -1,6 +1,6 @@
 /* Service worker — Roteiros Indorama (Univale)
    Ao publicar uma nova versão do index.html, troque o número abaixo (v2, v3...) */
-const CACHE = 'roteiros-indorama-v8';
+const CACHE = 'roteiros-indorama-v9';
 const ARQUIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
@@ -21,6 +21,9 @@ self.addEventListener('fetch', (e) => {
 
   // Planilha (Apps Script): sempre direto na internet — o app já guarda a última cópia
   if (/script\.google(usercontent)?\.com$/.test(url.hostname)) return;
+
+  // Outras páginas do repositório (ex.: dashboard.html) não passam pelo app
+  if (url.origin === location.origin && /\.html$/.test(url.pathname) && !/\/index\.html$/.test(url.pathname)) return;
 
   // Tela do app: tenta a versão mais nova; sem internet, usa a guardada
   if (req.mode === 'navigate') {
