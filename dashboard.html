@@ -122,10 +122,7 @@ tr.det td{background:#FAFCFD;padding:0}
     </div>
     <div class="fld"><label for="de">De</label><input type="date" id="de"></div>
     <div class="fld"><label for="ate">Até</label><input type="date" id="ate"></div>
-    <div class="fld"><label for="fg">Grupo</label><select id="fg"><option value="">Todos</option><option>G1</option><option>G2</option><option>G3</option><option>G4</option><option>G5</option></select></div>
-    <div class="fld"><label for="ft">Turno</label><select id="ft"><option value="">Todos</option><option value="M">Manhã</option><option value="T">Tarde</option><option value="N">Noite</option></select></div>
-    <div class="fld"><label for="fm">Motorista</label><select id="fm"><option value="">Todos</option></select></div>
-    <div class="spacer"></div>
+                <div class="spacer"></div>
     <button class="btn primary" id="xlsx" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m9 9 6 6M15 9l-6 6"/></svg>Exportar Excel</button>
   </div>
 
@@ -196,23 +193,14 @@ function api(payload) {
 function carregar(silencioso) {
   if (!silencioso) { $('vg').innerHTML = '<div class="loading"><div class="spin"></div>Carregando…</div>'; }
   return api({ de: $('de').value, ate: $('ate').value }).then((d) => {
-    DADOS = d; $('upd').textContent = 'Atualizado às ' + hm(d.atualizado.slice(11)); montarFiltroMot(); render();
+    DADOS = d; $('upd').textContent = 'Atualizado às ' + hm(d.atualizado.slice(11)); render();
   }).catch((e) => {
     if (!silencioso) $('vg').innerHTML = `<div class="empty">Não foi possível carregar: ${esc(e.message)}</div>`;
   });
 }
 
-function montarFiltroMot() {
-  const atual = $('fm').value;
-  const mots = [...new Set(DADOS.viagens.map((v) => v.motorista).filter(Boolean))].sort((a, b) => nomeMot(a).localeCompare(nomeMot(b)));
-  $('fm').innerHTML = '<option value="">Todos</option>' + mots.map((m) => `<option value="${esc(m)}">${esc(nomeMot(m))}</option>`).join('');
-  $('fm').value = mots.includes(atual) ? atual : '';
-}
-
 function filtradas() {
-  const g = $('fg').value, t = $('ft').value, m = $('fm').value;
-  return DADOS.viagens.filter((v) => (!g || v.grupo === g) && (!t || v.turno === t) && (!m || v.motorista === m))
-    .sort((a, b) => (b.data + (b.abertura || '')).localeCompare(a.data + (a.abertura || '')));
+  return DADOS.viagens.slice().sort((a, b) => (b.data + (b.abertura || '')).localeCompare(a.data + (a.abertura || '')));
 }
 
 function render() {
@@ -371,7 +359,7 @@ async function exportarExcel() {
   finally { btn.disabled = false; btn.lastChild.textContent = txt; }
 }
 function br4(s) { return s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : ''; }
-function filtrosTxt() { const f = []; if ($('fg').value) f.push('Grupo ' + $('fg').value); if ($('ft').value) f.push('Turno ' + TURNO[$('ft').value]); if ($('fm').value) f.push('Motorista ' + nomeMot($('fm').value)); return f.length ? '   ·   ' + f.join(' · ') : ''; }
+function filtrosTxt() { return ''; }
 function alertaErro(m) { $('upd').textContent = m; }
 
 /* tooltip das barras */
@@ -381,7 +369,6 @@ document.addEventListener('mousemove', (e) => { const b = e.target.closest('[dat
 /* eventos */
 $('per').onclick = (e) => { const b = e.target.closest('button'); if (b) { periodo(b.dataset.p); carregar(); } };
 ['de', 'ate'].forEach((id) => $(id).onchange = () => { document.querySelectorAll('#per button').forEach((b) => b.classList.remove('on')); carregar(); });
-['fg', 'ft', 'fm'].forEach((id) => $(id).onchange = () => DADOS && render());
 $('refresh').onclick = () => carregar();
 $('xlsx').onclick = exportarExcel;
 $('vg').onclick = (e) => { const r = e.target.closest('tr.v'); if (!r) return; const id = r.dataset.v; ABERTOS.has(id) ? ABERTOS.delete(id) : ABERTOS.add(id); render(); };
