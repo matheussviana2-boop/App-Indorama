@@ -1,6 +1,6 @@
 /* Service worker — Roteiros Indorama (Univale)
    Ao publicar uma nova versão do index.html, troque o número abaixo (v2, v3...) */
-const CACHE = 'roteiros-indorama-v12';
+const CACHE = 'roteiros-indorama-v13';
 const ARQUIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
@@ -9,7 +9,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== 'roteiros-avisos').map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -43,4 +43,38 @@ self.addEventListener('fetch', (e) => {
       }))
     );
   }
+});
+
+/* ---------- Avisos de autorização de transporte ---------- */
+// Com o app instalado, o Android pode acordar o app de tempos em tempos (sincronização periódica)
+// para checar novas autorizações e avisar o motorista mesmo com o app fechado.
+const TURNO_NOME = { M: 'Manhã', T: 'Tarde', N: 'Noite' };
+function hojeSW() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+async function checarAutorizacoes() {
+  const c = await caches.open('roteiros-avisos');
+  const rs = await c.match('./__sessao'); if (!rs) return;
+  const ses = await rs.json(); if (!ses || !ses.token || !ses.api) return;
+  const ra = await c.match('./__avisados');
+  const ja = new Set(ra ? await ra.json() : []);
+  const r = await fetch(ses.api + '?api=dados&token=' + encodeURIComponent(ses.token) + '&_=' + Date.now());
+  const j = await r.json(); if (!j.ok || !j.data) return;
+  const hoje = hojeSW();
+  const chave = (a) => a.id + '|' + a.grupo + a.roteiro + a.turno + '|' + a.ini;
+  const novas = (j.data.aut || []).filter((a) => a.fim >= hoje && !ja.has(chave(a)));
+  if (!novas.length) return;
+  const dia = (a) => { const d = a.ini < hoje ? hoje : a.ini; return d === hoje ? 'hoje' : d.slice(8, 10) + '/' + d.slice(5, 7); };
+  const corpo = (a) => `${a.nome} · ${a.grupo} R${a.roteiro} · ${TURNO_NOME[a.turno] || ''} · ${dia(a)}`;
+  if (novas.length <= 3) await Promise.all(novas.map((a) => self.registration.showNotification('Nova autorização de transporte', { body: corpo(a), icon: 'icon-192.png', badge: 'icon-192.png', tag: chave(a), data: { url: './' } })));
+  else await self.registration.showNotification(novas.length + ' novas autorizações de transporte', { body: novas.slice(0, 3).map(corpo).join('\n') + '\n…', icon: 'icon-192.png', badge: 'icon-192.png', tag: 'autorizacoes', data: { url: './' } });
+  await c.put('./__avisados', new Response(JSON.stringify(Array.from(ja).concat(novas.map(chave)).slice(-300))));
+}
+self.addEventListener('periodicsync', (e) => { if (e.tag === 'autorizacoes') e.waitUntil(checarAutorizacoes().catch(() => {})); });
+
+// Tocar no aviso abre o app
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
+    const c = cs.find((x) => 'focus' in x);
+    return c ? c.focus() : self.clients.openWindow('./');
+  }));
 });
